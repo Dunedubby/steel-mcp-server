@@ -86,6 +86,13 @@ export function describeChange(signal: ChangeSignal): string {
     return parts.join(' ');
 }
 
+/**
+ * Some MCP clients hand the model ONLY `structuredContent` when a result carries it, and drop the
+ * text. Claude Code 2.1.x does: a snapshot then arrives as `{snapshot_id, url}` with no tree, a
+ * scrape as its metadata with no page (measured 2026-11-27). With `STEEL_TEXT_RESULTS=1` the
+ * structured fields are appended to the text as a "Data" section and `structuredContent` is
+ * left out, so such a client sees everything.
+ */
 /** Builds a successful tool result from envelope sections plus optional extra content blocks. */
 export function successResult(
     sections: EnvelopeSections,
@@ -93,10 +100,14 @@ export function successResult(
     extraContent: ContentBlock[] = [],
     resultMeta?: Record<string, unknown>
 ): CallToolResult {
+    const textOnly = structuredContent !== undefined && process.env.STEEL_TEXT_RESULTS === '1';
+    const text = textOnly
+        ? `${renderEnvelope(sections)}\n\n### Data\n${JSON.stringify(structuredContent)}`
+        : renderEnvelope(sections);
     const result: CallToolResult = {
-        content: [{ type: 'text', text: renderEnvelope(sections) }, ...extraContent],
+        content: [{ type: 'text', text }, ...extraContent],
     };
-    if (structuredContent) result.structuredContent = structuredContent;
+    if (structuredContent && !textOnly) result.structuredContent = structuredContent;
     if (resultMeta) result._meta = resultMeta;
     return result;
 }
